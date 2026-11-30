@@ -192,10 +192,41 @@ def test_title_highlighting(searcher):
     assert "</mark>" in hit["title"]
 
 
-def test_abstract_fallback_no_match(searcher):
-    """When no terms match, abstract falls back to truncated plain text."""
-    result = searcher.search("xyznonexistentterm")
-    assert result["total"] == 0
+def test_abstract_falls_back_to_plain_text_when_the_term_is_not_in_it(searcher):
+    """A hit whose abstract holds none of the query terms uses the stored text.
+
+    The highlighter returns nothing for a field that contains none of the
+    query terms, and the searcher then falls back to the stored value.
+    This is the path the stored-XSS fix applies to, so it has to be
+    reached by a test rather than only named by one.
+    """
+    result = searcher.search("dynamics")
+    hit = next(r for r in result["results"] if r["cord_uid"] == "uid002")
+
+    assert "<mark" not in hit["abstract"]
+    assert hit["abstract"] == (
+        "Airborne transmission of SARS-CoV-2 poses significant risks in "
+        "indoor settings."
+    )
+
+
+def test_title_falls_back_to_plain_text_when_the_term_is_not_in_it(searcher):
+    """The same fallback applies to the title of a hit."""
+    result = searcher.search("COVID-19")
+    hit = next(r for r in result["results"] if r["cord_uid"] == "uid010")
+
+    assert "<mark" not in hit["title"]
+    assert hit["title"] == (
+        "Hydroxychloroquine treatment controversy and clinical evidence"
+    )
+
+
+def test_the_fallback_is_only_used_for_the_field_without_the_term(searcher):
+    """The field that does contain the term is still highlighted."""
+    result = searcher.search("dynamics")
+    hit = next(r for r in result["results"] if r["cord_uid"] == "uid002")
+
+    assert "<mark" in hit["title"]
 
 
 # ── Smart snippets (sentence-aware) ───────────────────────────────────────

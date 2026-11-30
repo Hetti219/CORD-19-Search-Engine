@@ -60,10 +60,12 @@ cord19_search_engine/
 │   ├── test_app.py              # Flask route tests
 │   ├── test_indexer.py          # Index creation tests
 │   ├── test_preprocessor.py     # Preprocessing tests
-│   ├── test_search.py           # Example searches for report
 │   ├── test_searcher.py         # Search and ranking tests
 │   ├── test_security.py         # Output escaping and header tests
-│   └── test_correctness.py      # Pagination, data quality and error tests
+│   ├── test_correctness.py      # Pagination, data quality and error tests
+│   └── test_scale.py            # Paging over an index too large for one page
+├── scripts/
+│   └── example_searches.py      # Example searches for the report
 ├── .github/workflows/ci.yml     # CI/CD pipeline
 ├── requirements.txt            # Python dependencies
 ├── requirements-dev.txt        # Development and test dependencies
@@ -214,10 +216,12 @@ This runs example searches and displays results for report documentation.
 ### Test Searches
 
 ```bash
-python tests/test_search.py
+python scripts/example_searches.py
 ```
 
 Generates formatted output suitable for inclusion in academic reports.
+It is a reporting script rather than a test module, so it lives in
+`scripts/` instead of `tests/`.
 
 ## Technical Details
 
