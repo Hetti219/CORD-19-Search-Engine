@@ -2,8 +2,12 @@
 Shared fixtures for the CORD-19 Search Engine test suite.
 
 Provides sample data and reusable fixtures that build a small temporary
-Whoosh index (8 documents) for fast, self-contained integration tests.
+Whoosh index (8 documents) for fast, self-contained integration tests,
+plus a larger index for the tests that need more than one page of
+results.
 """
+
+import datetime
 
 import numpy as np
 import pandas as pd
@@ -139,6 +143,47 @@ SAMPLE_PAPERS = [
 ]
 
 # ---------------------------------------------------------------------------
+# A larger sample: enough documents for one query to span many pages
+# ---------------------------------------------------------------------------
+
+# Deliberately not a round number, so that the last page of every page
+# size holds a remainder rather than being exactly full.
+LARGE_DOC_COUNT = 523
+
+
+def large_papers(count=LARGE_DOC_COUNT):
+    """Build ``count`` distinct paper rows.
+
+    The titles are long and differ from each other so that the
+    preprocessor's de-duplication keeps every one of them, and the
+    publication dates spread over two and a half years so that date
+    filters and date sorting have something to work with.
+
+    Args:
+        count: How many papers to build.
+
+    Returns:
+        A list of paper dictionaries.
+    """
+    papers = []
+    for i in range(count):
+        published = datetime.date(2020, 1, 1) + datetime.timedelta(days=i % 900)
+        papers.append({
+            "cord_uid": f"big{i:04d}",
+            "title": f"Covid transmission dynamics in hospital settings, study {i}",
+            "abstract": (
+                f"Abstract for covid transmission dynamics study {i}, describing "
+                f"hospital transmission between patients in cohort {i}."
+            ),
+            "authors": "Smith, J",
+            "journal": "Lancet" if i % 2 == 0 else "Nature",
+            "publish_time": published.isoformat(),
+            "url": f"https://example.com/big{i}",
+        })
+    return papers
+
+
+# ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
 
@@ -194,6 +239,53 @@ def flask_client_no_index():
 
     original = app_module.searcher
     app_module.searcher = None
+    app_module.app.config["TESTING"] = True
+    with app_module.app.test_client() as client:
+        yield client
+    app_module.searcher = original
+
+
+# ---------------------------------------------------------------------------
+# The large index
+#
+# The eight-document fixture above cannot expose a pagination defect:
+# every result fits on a single page, so the page count and the result
+# count are trivially equal and a page that renders empty is impossible.
+# These fixtures build an index large enough for one query to span many
+# pages, which is what the pagination tests need.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def large_index_dir(tmp_path_factory):
+    """Build a Whoosh index over several hundred documents.
+
+    The index is built once per session: it takes a moment to create and
+    every test that needs it can share the result.
+    """
+    root = tmp_path_factory.mktemp("large_index")
+    csv_path = root / "metadata.csv"
+    pd.DataFrame(large_papers()).to_csv(csv_path, index=False)
+    processed_path = root / "processed" / "papers.csv"
+    preprocess_cord19(str(csv_path), str(processed_path))
+    index_dir = root / "index"
+    create_index(str(processed_path), str(index_dir))
+    return index_dir
+
+
+@pytest.fixture(scope="session")
+def large_searcher(large_index_dir):
+    """A searcher over the large index."""
+    return CORD19Searcher(str(large_index_dir))
+
+
+@pytest.fixture
+def large_flask_client(large_index_dir):
+    """Flask test client backed by the large index."""
+    import app as app_module
+
+    original = app_module.searcher
+    app_module.searcher = CORD19Searcher(str(large_index_dir))
     app_module.app.config["TESTING"] = True
     with app_module.app.test_client() as client:
         yield client
