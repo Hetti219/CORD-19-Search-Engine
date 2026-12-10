@@ -6,8 +6,8 @@ Thank you for your interest in contributing to this project! This is an academic
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/YOUR_USERNAME/cord19_search_engine.git
-   cd cord19_search_engine
+   git clone https://github.com/Hetti219/CORD-19-Search-Engine.git
+   cd CORD-19-Search-Engine
    ```
 
 2. **Create a virtual environment**
@@ -42,31 +42,44 @@ This project uses automated CI/CD checks. Before submitting a pull request:
 ### 1. Code Formatting
 ```bash
 # Check formatting
-black --check --line-length=120 src/
+black --check --line-length=120 src/ tests/
 
 # Auto-format code
-black --line-length=120 src/
+black --line-length=120 src/ tests/
 ```
+
+CI reports formatting as a **warning** rather than failing the build, so this
+is advisory until the code base has been formatted.
 
 ### 2. Linting
 ```bash
 # Run flake8
-flake8 src/ --max-line-length=120 --max-complexity=10
+flake8 src/ tests/ --max-line-length=120 --max-complexity=10
 
 # Run pylint
-pylint src/ --max-line-length=120
+pylint src/ --max-line-length=120 --disable=C0103,C0114,C0115,C0116,R0913,R0914,W0718
 ```
 
 ### 3. Import Tests
 Ensure all modules can be imported without errors:
 ```bash
 python -c "from src.preprocessor import preprocess_cord19"
-python -c "from src.indexer import build_search_index"
+python -c "from src.indexer import create_index"
 python -c "from src.searcher import CORD19Searcher"
 python -c "from src.app import app"
 ```
 
-### 4. Security Check
+### 4. Test Suite
+Run the test suite. This is the gate that CI enforces:
+```bash
+# The whole suite
+pytest tests/ -v
+
+# With coverage, the way CI runs it
+pytest tests/ --cov=src --cov-report=term-missing --cov-report=xml
+```
+
+### 5. Security Check
 ```bash
 pip-audit --requirement requirements.txt --requirement requirements-dev.txt
 ```
@@ -81,9 +94,12 @@ pip-audit --requirement requirements.txt --requirement requirements-dev.txt
 2. **Make your changes** following the code quality standards
 
 3. **Test your changes**
-   - Ensure all imports work
-   - Test the search functionality
-   - Verify the Flask app runs
+   ```bash
+   pytest tests/ -v
+   ```
+   - The suite must pass
+   - New behaviour needs a new test
+   - A bug fix needs a test that fails without the fix
 
 4. **Commit your changes**
    ```bash
@@ -113,16 +129,15 @@ Follow conventional commits:
 ## Areas for Contribution
 
 ### High Priority
-- [ ] Additional unit tests for preprocessor, indexer, and searcher
+- [ ] Additional unit tests for the report script and the module entry points
 - [ ] Performance benchmarking suite
 - [ ] Query suggestion/autocomplete
 - [ ] Export search results to CSV/JSON
 
 ### Medium Priority
-- [ ] Advanced search filters (date range, journal, author)
-- [ ] Search result highlighting
-- [ ] Better error handling and user feedback
+- [ ] Author filter (the date-range and journal filters are already implemented)
 - [ ] API documentation
+- [ ] Search analytics
 
 ### Nice to Have
 - [ ] Docker containerization
