@@ -1,24 +1,69 @@
 """
-test_search.py
+example_searches.py
 Example searches for report documentation.
 
-This script runs test queries against the search engine and
-outputs results in a format suitable for inclusion in the report.
+This script runs a set of queries against the search engine and outputs
+the results in a format suitable for inclusion in the report. It is not a
+test module: it needs a built index, so it lives outside ``tests/``
+where pytest would try to collect it.
+
+Run it from the repository root, after the data has been preprocessed
+and the index built:
+
+    python src/preprocessor.py
+    python src/indexer.py
+    python scripts/example_searches.py
 """
 
 import os
+import sys
 
-from searcher import CORD19Searcher
+# Allow the script to be run directly from a checkout, where the search
+# module lives in src/ rather than on the import path.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+
+from searcher import CORD19Searcher  # noqa: E402  (needs the path above)
 
 
-def run_test_searches():
+INDEX_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "index"
+)
+
+# Simple keyword queries.
+TEST_QUERIES = [
+    "COVID-19 vaccine efficacy",
+    "SARS-CoV-2 transmission",
+    "coronavirus treatment remdesivir",
+    "long COVID symptoms",
+    "pandemic lockdown mental health"
+]
+
+# Advanced queries (boolean and phrase). These demonstrate the query
+# parser's support for complex search operators.
+ADVANCED_QUERIES = [
+    '"vaccine efficacy" AND pfizer',           # Phrase + Boolean AND: exact phrase combined with keyword
+    'vaccine OR immunization',                  # Boolean OR: matches either term
+    'treatment NOT hydroxychloroquine',         # Boolean NOT: excludes specific term
+    '"asymptomatic transmission"',              # Exact phrase: matches exact word sequence
+    'mask AND (efficacy OR effectiveness)'      # Nested boolean: parentheses for precedence
+]
+
+QUERY_TYPES = [
+    "Phrase + AND",
+    "Boolean OR",
+    "Boolean NOT",
+    "Exact Phrase",
+    "Nested Boolean"
+]
+
+
+def run_test_searches(searcher):
     """
     Run example searches and display results for report.
-    """
-    # Initialize searcher
-    index_path = os.path.join(os.path.dirname(__file__), '..', 'index')
-    searcher = CORD19Searcher(index_path)
 
+    Args:
+        searcher: An open CORD19Searcher.
+    """
     # Get index statistics
     stats = searcher.get_index_stats()
     print("=" * 70)
@@ -28,28 +73,7 @@ def run_test_searches():
     print(f"  Total Documents: {stats['total_documents']}")
     print("  Indexed Fields: " + ", ".join(stats['fields']))
 
-    # Example searches to include in report
-    # Simple keyword queries
-    test_queries = [
-        "COVID-19 vaccine efficacy",
-        "SARS-CoV-2 transmission",
-        "coronavirus treatment remdesivir",
-        "long COVID symptoms",
-        "pandemic lockdown mental health"
-    ]
-
-    # Advanced queries (boolean and phrase)
-    # These demonstrate the query parser's support for complex search operators
-    advanced_queries = [
-        '"vaccine efficacy" AND pfizer',           # Phrase + Boolean AND: exact phrase combined with keyword
-        'vaccine OR immunization',                  # Boolean OR: matches either term
-        'treatment NOT hydroxychloroquine',         # Boolean NOT: excludes specific term
-        '"asymptomatic transmission"',              # Exact phrase: matches exact word sequence
-        'mask AND (efficacy OR effectiveness)'      # Nested boolean: parentheses for precedence
-    ]
-
-    # Combine all queries for testing
-    all_queries = test_queries + advanced_queries
+    all_queries = TEST_QUERIES + ADVANCED_QUERIES
 
     print("\n" + "=" * 70)
     print("EXAMPLE SEARCHES FOR REPORT")
@@ -72,8 +96,10 @@ def run_test_searches():
         print("\nTop 5 Results:")
 
         for i, r in enumerate(results['results'], 1):
-            print(f"\n  {i}. Title: {r['title'][:70]}{'...' if len(r['title']) > 70 else ''}")
-            print(f"     Authors: {r['authors'][:50]}{'...' if len(r['authors']) > 50 else ''}")
+            title = r['title'][:70]
+            print(f"\n  {i}. Title: {title}{'...' if len(r['title']) > 70 else ''}")
+            authors = r['authors'][:50]
+            print(f"     Authors: {authors}{'...' if len(r['authors']) > 50 else ''}")
             print(f"     Journal: {r['journal']}")
             print(f"     Date: {r['publish_time']}")
             print(f"     BM25 Score: {r['score']:.4f}")
@@ -83,35 +109,19 @@ def run_test_searches():
     print("=" * 70)
 
 
-def generate_report_table():
+def generate_report_table(searcher):
     """
     Generate a markdown table of search results for the report.
+
+    Args:
+        searcher: An open CORD19Searcher.
     """
-    index_path = os.path.join(os.path.dirname(__file__), '..', 'index')
-    searcher = CORD19Searcher(index_path)
-
-    test_queries = [
-        "COVID-19 vaccine efficacy",
-        "SARS-CoV-2 transmission",
-        "coronavirus treatment remdesivir",
-        "long COVID symptoms",
-        "pandemic lockdown mental health"
-    ]
-
-    advanced_queries = [
-        '"vaccine efficacy" AND pfizer',
-        'vaccine OR immunization',
-        'treatment NOT hydroxychloroquine',
-        '"asymptomatic transmission"',
-        'mask AND (efficacy OR effectiveness)'
-    ]
-
     print("\n## Search Results Table (for Report)\n")
     print("### Basic Keyword Searches\n")
     print("| Query | Total Results | Top Result | BM25 Score |")
     print("|-------|---------------|------------|------------|")
 
-    for query in test_queries:
+    for query in TEST_QUERIES:
         results = searcher.search(query, page=1, results_per_page=1)
         total = results['total']
         if results['results']:
@@ -126,15 +136,7 @@ def generate_report_table():
     print("| Query Type | Query | Total Results | BM25 Score |")
     print("|------------|-------|---------------|------------|")
 
-    query_types = [
-        "Phrase + AND",
-        "Boolean OR",
-        "Boolean NOT",
-        "Exact Phrase",
-        "Nested Boolean"
-    ]
-
-    for qtype, query in zip(query_types, advanced_queries):
+    for qtype, query in zip(QUERY_TYPES, ADVANCED_QUERIES):
         results = searcher.search(query, page=1, results_per_page=1)
         total = results['total']
         if results['results']:
@@ -144,11 +146,17 @@ def generate_report_table():
         print(f"| {qtype} | `{query}` | {total} | {top_score} |")
 
 
+def main():
+    """Run every example search against the index at INDEX_PATH."""
+    searcher = CORD19Searcher(INDEX_PATH)
+    run_test_searches(searcher)
+    print("\n")
+    generate_report_table(searcher)
+
+
 if __name__ == "__main__":
     try:
-        run_test_searches()
-        print("\n")
-        generate_report_table()
+        main()
     except Exception as e:
         print(f"Error: {e}")
         print("\nMake sure you have:")
