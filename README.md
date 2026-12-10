@@ -26,15 +26,15 @@ This search engine allows users to search through 850,000+ COVID-19 research pap
 
 **Current Performance (850k documents):**
 
-- **Preprocessing**: Vectorized pandas operations for fast text cleaning
-- **Indexing**: ~6-10 minutes (multi-threaded with 4 cores)
+- **Preprocessing**: Vectorized pandas operations for fast column-wise preparation
+- **Indexing**: ~17 minutes (multi-threaded with 4 cores)
 - **Search Speed**: 50-300ms for most queries
 - **Index Size**: ~2.1GB on disk
 
 ## Project Structure
 
 ```bash
-cord19_search_engine/
+CORD-19-Search-Engine/
 ├── data/
 │   ├── raw/                    # Original CORD-19 metadata.csv
 │   └── processed/              # Cleaned and processed papers.csv
@@ -55,20 +55,29 @@ cord19_search_engine/
 │   ├── style.css               # CSS styling
 │   └── js/search.js            # Sort / per-page navigation (no inline JS)
 ├── tests/
-│   ├── conftest.py              # Shared fixtures
-│   ├── constants.py             # Shared test constants
-│   ├── test_app.py              # Flask route tests
-│   ├── test_indexer.py          # Index creation tests
-│   ├── test_preprocessor.py     # Preprocessing tests
-│   ├── test_searcher.py         # Search and ranking tests
-│   ├── test_security.py         # Output escaping and header tests
-│   ├── test_correctness.py      # Pagination, data quality and error tests
-│   └── test_scale.py            # Paging over an index too large for one page
+│   ├── __init__.py             # Makes the test suite a package
+│   ├── conftest.py             # Shared fixtures
+│   ├── constants.py            # Shared test constants
+│   ├── test_app.py             # Flask route tests
+│   ├── test_indexer.py         # Index creation tests
+│   ├── test_preprocessor.py    # Preprocessing tests
+│   ├── test_searcher.py        # Search and ranking tests
+│   ├── test_security.py        # Output escaping and header tests
+│   ├── test_correctness.py     # Pagination, data quality and error tests
+│   ├── test_scale.py           # Paging over an index too large for one page
+│   └── test_docs.py            # Checks that the documentation matches the code
 ├── scripts/
-│   └── example_searches.py      # Example searches for the report
-├── .github/workflows/ci.yml     # CI/CD pipeline
+│   └── example_searches.py     # Example searches for the report
+├── .github/
+│   ├── workflows/ci.yml        # CI/CD pipeline
+│   ├── CODEOWNERS              # Review ownership
+│   └── dependabot.yml          # Dependency update schedule
 ├── requirements.txt            # Python dependencies
 ├── requirements-dev.txt        # Development and test dependencies
+├── pyproject.toml              # pytest configuration
+├── CONTRIBUTING.md             # How to contribute
+├── LICENSE                     # MIT licence
+├── .gitignore
 └── README.md                   # This file
 ```
 
@@ -79,14 +88,15 @@ The search engine includes several performance optimizations for handling large-
 ### 1. Vectorized Preprocessing ([preprocessor.py](src/preprocessor.py))
 
 - **Technique**: Pandas column operations instead of row-by-row `.apply()`
-- **Implementation**: Uses `dropna`, `drop_duplicates`, `fillna` and
-  vectorised `.str.*` operations on whole columns
+- **Implementation**: Uses `dropna`, duplicate detection with `duplicated()`,
+  `fillna` and vectorised `.str.*` operations on whole columns
 - **What it does**: selects the columns the index needs, removes papers
   with neither a title nor an abstract, removes duplicates, and fills
   missing values
 - **What it does not do**: it does not strip special characters or lowercase
-  the text. Lowercasing and stemming happen at index time, in Whoosh's
-  `StemmingAnalyzer`.
+  the text. The `.str.*` calls build the normalised key used for duplicate
+  detection, not the indexed text. Lowercasing and stemming happen at index
+  time, in Whoosh's `StemmingAnalyzer`.
 
 ### 2. Multi-threaded Indexing ([indexer.py](src/indexer.py))
 
@@ -95,7 +105,7 @@ The search engine includes several performance optimizations for handling large-
   - `procs=4`: Uses 4 CPU cores for parallel indexing
   - `limitmb=512`: 512MB RAM buffer for batch processing
   - `multisegment=True`: Creates multiple index segments for parallel search
-- **Benefit**: 3-5x faster indexing (~6-10 minutes for 850k documents)
+- **Benefit**: ~2x faster indexing (~17 minutes for 850k documents)
 - **Note**: Uses `.itertuples()` instead of `.iterrows()` for 100x faster iteration
 
 ### 3. Optimized Search Queries ([searcher.py](src/searcher.py))
@@ -136,7 +146,7 @@ at runtime:
 
    ```bash
    git clone https://github.com/Hetti219/CORD-19-Search-Engine.git
-   cd cord19_search_engine
+   cd CORD-19-Search-Engine
    ```
 
 2. **Create a virtual environment** (recommended):
@@ -180,7 +190,7 @@ at runtime:
    python src/indexer.py
    ```
    This creates the optimized multi-segment Whoosh index in the `index/` directory.
-   - **Indexing time**: ~6-10 minutes on 8-core systems (850k documents)
+   - **Indexing time**: ~17 minutes on 8-core systems (850k documents)
    - **Index size**: ~2.1GB on disk
    - **Optimization**: Multi-threaded with 4 CPU cores, 512MB RAM buffer
 
@@ -229,10 +239,13 @@ It is a reporting script rather than a test module, so it lives in
 
 The search engine uses a three-stage pipeline:
 
-1. **Preprocessing**: Vectorized text cleaning and normalization
-   - Removes special characters while preserving medical terms (e.g., COVID-19, SARS-CoV-2)
-   - Normalizes whitespace and converts to lowercase
-   - Processes ~850k documents efficiently using pandas vectorized operations
+1. **Preprocessing**: Column-wise preparation of the metadata
+   - Selects the columns the index needs and removes papers that have
+     neither a title nor an abstract
+   - Removes duplicate papers, comparing normalised titles
+   - Fills missing values with placeholders so the index never stores
+     the literal text "nan"
+   - Processes ~850k documents efficiently using pandas column operations
 
 2. **Indexing**: Multi-threaded inverted index construction
    - Creates term-to-document mappings using Whoosh
@@ -293,26 +306,28 @@ The `StemmingAnalyzer` performs:
 
 ### Sample Size
 
-By default, the preprocessor processes the **full dataset** (~850k papers after deduplication). For faster development/testing, you can enable sampling in `src/preprocessor.py`:
+By default, the preprocessor processes the **full dataset** (~850k papers after deduplication). For faster development/testing, you can enable sampling in `src/preprocessor.py` — the `sample_size` argument is already there, commented out, in the `preprocess_cord19(...)` call at the bottom of the file:
 
 ```python
-# Line 102 in preprocessor.py:
+# In the __main__ block at the bottom of src/preprocessor.py:
 preprocess_cord19(
     input_path=os.path.join(project_root, "data", "raw", "metadata.csv"),
     output_path=os.path.join(project_root, "data", "processed", "papers.csv"),
-    sample_size=10000  # Uncomment and set for testing (e.g., 10000)
+    # sample_size=50000  # Start with 50k for development, remove for full dataset
 )
 ```
+
+Uncomment the `sample_size` line and set it to the number of papers you want.
 
 **Recommended sample sizes:**
 
 - **Development/Testing**: 10,000 papers (~30 seconds processing, ~20 seconds indexing)
 - **Small-scale**: 50,000 papers (~2-3 minutes processing, ~1-2 minutes indexing)
-- **Full dataset**: No limit (~850k papers, ~6-10 minutes indexing)
+- **Full dataset**: No limit (~850k papers, ~17 minutes indexing)
 
 ### Performance Tuning
 
-Edit `src/indexer.py` line 78 to adjust performance parameters:
+Edit the `ix.writer(...)` call in `src/indexer.py` to adjust performance parameters:
 
 ```python
 writer = ix.writer(
@@ -377,8 +392,12 @@ Index created with 850367 documents
 ```
 
 - **Throughput**: ~850 documents/second
-- **Total time**: ~6-10 minutes (with optimizations)
+- **Total time**: ~17 minutes (with optimizations)
 - **Index size**: 2.1GB on disk
+
+The timing above is the one in the output block: 850,367 ÷ 846.85/s ≈ 1,004
+seconds, which is the 16:44 the indexer reports. The indexing figures quoted
+elsewhere in this README are taken from that same run.
 
 ### Search Performance (Sample Queries)
 
@@ -399,7 +418,7 @@ Query: 'mRNA vaccine technology'
 | ------------ | ------------- | ----------- | ---------- |
 | 10,000 docs  | ~20 seconds   | <50ms       | ~25MB      |
 | 50,000 docs  | ~1-2 minutes  | 50-100ms    | ~120MB     |
-| 850,000 docs | ~6-10 minutes | 50-300ms    | ~2.1GB     |
+| 850,000 docs | ~17 minutes | 50-300ms    | ~2.1GB     |
 
 **Note**: Times measured on 8-core system with SSD. Performance may vary based on hardware.
 
@@ -423,7 +442,8 @@ lsof -ti:5000 | xargs kill -9
 
 ### DtypeWarning during preprocessing
 
-This is normal and harmless. The warning has been suppressed with `low_memory=False`.
+This is normal and harmless. It is avoided by reading the whole file in one
+pass with `low_memory=False`.
 
 ### Slow indexing performance
 
@@ -475,7 +495,7 @@ The search engine has been optimized for production-scale use with 850k+ documen
 - Multi-threaded indexing with `.itertuples()` and 4 cores
 - Smart result limiting based on pagination
 - Vectorized text processing with pandas
-- ~6-10 minutes total indexing time (3-5x faster)
+- ~17 minutes total indexing time (~2x faster)
 - 50-300ms search times (10-20x faster)
 
 ### Key Design Decisions
